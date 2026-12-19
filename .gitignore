@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# 运行时数据（各进程私有数据与公共存储都在这里，绝不入库）
+runtime_data/
+*.db-wal
+*.db-shm
+
+# 本地临时文件
+.tmp*
+
+.env
+
+# 本地配置文件（含账号、密钥、路径等隐私，绝不入库）
+config/

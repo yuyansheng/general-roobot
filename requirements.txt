@@ -1,0 +1,44 @@
+# 通用人格机器人 — M1/M2 运行依赖（Python 3.11 x64）
+# 里程碑推进时按需追加，禁止替换为功能等价的其它核心库。
+
+# 协议与校验
+pydantic>=2.7.0
+websockets>=12.0
+
+# 配置与 HTTP 客户端
+PyYAML>=6.0.1
+httpx>=0.27.0
+
+# M2 本地小模型服务
+fastapi>=0.110.0
+uvicorn>=0.29.0
+# CUDA 版 torch 需从 PyTorch 轮子镜像安装，例如：
+#   https://mirror.sjtu.edu.cn/pytorch-wheels/cu124/torch-2.6.0%2Bcu124-cp311-cp311-win_amd64.whl
+torch==2.6.0+cu124
+sentence-transformers>=3.0.0
+transformers>=4.41.0
+faster-whisper>=1.0.2
+av>=12.0.0
+Pillow>=10.0.0
+
+# M3 外部基础服务（SQLite 向量检索）
+sqlite-vec>=0.1.1
+
+# M4 记忆：中文分词
+jieba>=0.42.1
+
+# M5 原生工具与 Windows 沙盒
+pywin32>=306
+readability-lxml>=0.8.1
+beautifulsoup4>=4.12.0
+lxml>=5.2.0
+
+# U5 语音声学模块
+# 说话合音的 edge 后端（可选；dafeiyu 默认使用 feiyu_voice）
+edge-tts>=6.1.0
+# cover 翻唱模式的 MSST 人声/伴奏分离（按需使用）
+audio-separator>=0.32.0
+
+# 测试
+pytest>=8.0.0
+pytest-asyncio>=0.23.0
