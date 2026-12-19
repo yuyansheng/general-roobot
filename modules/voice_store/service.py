@@ -975,19 +975,28 @@ class VoiceStoreService:
 def register_actions(client: Any, service: VoiceStoreService) -> None:
     @client.register_action(
         "voice.synthesize",
-        "全系统统一的声音生成接口，按 mode 支持将文字合成为说话语音（speech）、基于原曲做 RVC 翻唱混音（cover，如唱《一路生花》）或按 ABC 简谱+歌词清唱（svs），统一返回可供 QQ 发送或桌宠播放的 audio_ref",
+        "全系统统一的声音生成接口，按 mode 支持将文字合成为说话语音（speech）、基于原曲做 RVC 翻唱混音（cover，如唱《一路生花》）或按 ABC 简谱+歌词清唱（svs），统一返回可供 QQ 发送或桌宠播放的 audio_ref。"
+        "cover 仅在用户明确要求翻唱、点歌或指定某首歌时使用；不要因为收到音频文件、看到歌名或听到歌曲就自动翻唱。"
+        "用户明确要求翻唱某首歌时，必须使用对应的歌曲音频（对应附件或曲库中该曲目）进行翻唱，不要替换成其他音频。",
         params={
             "type": "object",
             "properties": {
                 "persona_id": {"type": "string", "description": "关联的人格标识（组装层自动注入）"},
-                "mode": {"type": "string", "enum": ["speech", "cover", "svs"], "description": "合成模式"},
+                "mode": {
+                    "type": "string",
+                    "enum": ["speech", "cover", "svs"],
+                    "description": "合成模式；cover 仅在用户明确要求翻唱时使用",
+                },
                 "text": {"type": "string", "description": "speech 要合成语音的文字"},
                 "emotion": {"type": "string", "description": "speech 可选：情绪或声线提示"},
                 "speed": {"type": "number", "description": "speech 可选：语速倍率，默认 1.0"},
-                "song_name": {"type": "string", "description": "cover 可选：本地曲库曲名"},
+                "song_name": {
+                    "type": "string",
+                    "description": "cover 可选：用户明确要求翻唱时，用于在本地曲库查找对应歌名的原曲",
+                },
                 "source_audio_ref": {
                     "type": "object",
-                    "description": "cover 可选：外部音源引用 {type, ref}；用户发送的音频附件用 {type: 'attachment', ref: 句柄}",
+                    "description": "cover 可选：用户明确要求翻唱其上传的音频时，使用对应音频附件的外部音源引用 {type, ref}；普通音频附件不要自动拿来翻唱",
                 },
                 "segment_sec": {
                     "type": "array",
