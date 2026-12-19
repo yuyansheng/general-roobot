@@ -296,7 +296,7 @@ class VoiceStoreService:
         path = Path(raw)
         return path if path.is_absolute() else self.root / path
 
-    async def _read_source_ref(self, ref: dict[str, Any]) -> bytes:
+    async def _read_source_ref(self, ref: dict[str, Any]) -> tuple[bytes, str | None]:
         if not isinstance(ref, dict):
             raise VoiceSynthesizeError("source_audio_ref 必须是 {type, ref} 对象")
         ref_type = str(ref.get("type") or "")
@@ -321,22 +321,30 @@ class VoiceStoreService:
             content = chunk.get("content") if isinstance(chunk, dict) else None
             if not isinstance(content, str):
                 raise VoiceSynthesizeError("文件模块未返回音频内容")
-            return base64.b64decode(content, validate=True) if chunk.get("type") == "base64" else content.encode("utf-8")
+            payload = (
+                base64.b64decode(content, validate=True)
+                if chunk.get("type") == "base64"
+                else content.encode("utf-8")
+            )
+            return payload, str(info.get("name") or "") or None
         if ref_type == "path":
             path = Path(value)
             if not path.is_absolute():
                 path = self.root / path
             if not path.is_file():
                 raise VoiceSynthesizeError(f"音源文件不存在: {path}")
-            return await asyncio.to_thread(path.read_bytes)
+            return await asyncio.to_thread(path.read_bytes), path.name
         if ref_type == "url":
-            return await self._download(value, timeout=120.0)
+            return await self._download(value, timeout=120.0), Path(value.split("?", 1)[0]).name or None
         raise VoiceSynthesizeError(f"不支持的 source_audio_ref.type: {ref_type!r}")
 
-    async def _load_cover_source(self, voice: dict[str, Any], payload: dict[str, Any]) -> tuple[bytes, str]:
+    async def _load_cover_source(
+        self, voice: dict[str, Any], payload: dict[str, Any]
+    ) -> tuple[bytes, str, str | None]:
         ref = payload.get("source_audio_ref")
         if ref is not None:
-            return await self._read_source_ref(ref), "source_audio_ref"
+            data, source_name = await self._read_source_ref(ref)
+            return data, source_name or "source_audio_ref", source_name
         song_name = str(payload.get("song_name") or "").strip()
         if not song_name:
             raise VoiceSynthesizeError("cover 需要 song_name 或 source_audio_ref")
@@ -353,7 +361,63 @@ class VoiceStoreService:
         if not matches:
             raise VoiceSynthesizeError(f"曲库中没有找到音源: {song_name}")
         path = sorted(matches, key=lambda item: (len(item.stem), str(item)))[0]
-        return await asyncio.to_thread(path.read_bytes), path.stem
+        return await asyncio.to_thread(path.read_bytes), path.stem, path.name
+
+    @staticmethod
+    def _safe_song_name(name: str, data: bytes) -> str:
+        raw = Path(str(name or "")).name.strip()
+        raw = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", raw).strip(" .")
+        stem = Path(raw).stem.strip(" .") or "song"
+        suffix = Path(raw).suffix.lower()
+        if suffix not in AUDIO_EXTENSIONS:
+            if data.startswith(b"RIFF") and data[8:12] == b"WAVE":
+                suffix = ".wav"
+            elif data.startswith(b"fLaC"):
+                suffix = ".flac"
+            elif data.startswith(b"OggS"):
+                suffix = ".ogg"
+            elif data.startswith(b"ID3") or data.startswith(b"\xff\xfb"):
+                suffix = ".mp3"
+            else:
+                suffix = ".wav"
+        return f"{stem[:180]}{suffix}"
+
+    def _write_song_source(self, directory: Path, data: bytes, name: str) -> Path:
+        directory.mkdir(parents=True, exist_ok=True)
+        filename = self._safe_song_name(name, data)
+        target = directory / filename
+        if target.exists():
+            try:
+                if target.read_bytes() == data:
+                    return target
+            except OSError:
+                pass
+            stem = target.stem
+            suffix = target.suffix
+            for index in range(2, 1000):
+                candidate = directory / f"{stem} ({index}){suffix}"
+                if not candidate.exists():
+                    target = candidate
+                    break
+        temporary = target.with_name(f".{target.name}.tmp")
+        temporary.write_bytes(data)
+        temporary.replace(target)
+        return target
+
+    async def _import_song_source(
+        self, voice: dict[str, Any], data: bytes, name: str | None
+    ) -> Path | None:
+        if not name:
+            return None
+        try:
+            path = await asyncio.to_thread(
+                self._write_song_source, self._song_library_dir(voice), data, name
+            )
+        except Exception as exc:  # noqa: BLE001 - 入库失败不能影响本次成功翻唱
+            LOGGER.warning("翻唱源音频入库失败 name=%r: %s", name, exc)
+            return None
+        LOGGER.info("翻唱源音频已入库: name=%r path=%s", name, path)
+        return path
 
     # ------------------------------------------------------------------
     # feiyu_voice HTTP 协议
@@ -641,7 +705,7 @@ class VoiceStoreService:
         provider = str(voice.get("provider") or "").strip().lower()
         if provider not in FEIYU_PROVIDERS:
             raise VoiceSynthesizeError("cover 模式当前只支持 feiyu_voice provider")
-        source_audio, source_label = await self._load_cover_source(voice, payload)
+        source_audio, source_label, source_name = await self._load_cover_source(voice, payload)
         source_sha = _sha256(source_audio)
         segment = payload.get("segment_sec")
         segment_pair: list[float] | None = None
@@ -680,6 +744,8 @@ class VoiceStoreService:
         )
         cached = await self._cache_hit(key)
         if cached is not None:
+            if payload.get("source_audio_ref") is not None:
+                await self._import_song_source(voice, source_audio, source_name)
             return cached
 
         work = Path(tempfile.mkdtemp(prefix="voice_cover_"))
@@ -708,6 +774,8 @@ class VoiceStoreService:
         duration_ms = _wav_duration_ms(audio)
         handle = await self._register_audio(audio, f"{persona_id}_cover_{uuid.uuid4().hex[:8]}.wav")
         await self._cache_store(key, persona_id, "cover", handle, duration_ms)
+        if payload.get("source_audio_ref") is not None:
+            await self._import_song_source(voice, source_audio, source_name)
         return {
             "audio_ref": {"type": "attachment", "ref": handle},
             "duration_ms": duration_ms,
