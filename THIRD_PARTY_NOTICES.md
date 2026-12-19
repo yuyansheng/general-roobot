@@ -62,3 +62,40 @@ SOFTWARE.
 
 机器人底座代码与具体角色资产通过人格配置 `desktop_skin` / `skin_id` 及 `pet pack` 机制解耦；
 若替换为其他自有版权角色，请替换对应角色包资产并遵守该角色自身许可。
+
+---
+
+## 3. 飞鱼语音服务（astrbot_plugin_feiyu_voice）
+
+- **项目**：飞鱼声音 / `astrbot_plugin_feiyu_voice`
+- **源码仓库**：<https://github.com/Esmerubphire/astrbot_plugin_feiyu_voice>
+- **插件元数据作者与仓库**：`kaiyuey03`，<https://github.com/kaiyuey03/astrbot_plugin_feiyu_voice>
+- **本项目集成位置**：`modules/voice_store/` 通过本机 HTTP 服务调用飞鱼语音；飞鱼服务源码、
+  模型、运行依赖和原始音频不随本仓库分发，实际运行目录位于本地被忽略的
+  `runtime_data/third_party/astrbot_plugin_feiyu_voice/`。
+- **许可说明**：上游 `NOTICE.md` 明确说明，上游未对本地原创源码、模型、角色身份、源录音或
+  本地素材授予统一的 open-source / commercial-use 许可；使用和再分发时须遵守上游
+  `NOTICE.md`、`COPYRIGHT.md` 及发布者授权，不应将其改写或宣称为 MIT 等统一许可证。
+- **声音素材署名**：飞鱼声库的原始音频素材来自 B 站 UP 主
+  [**星落落_oi**](https://space.bilibili.com/30584746/)；训练素材均已取得原 UP 主授权，
+  用于本项目声库训练。完整说明见上游 `COPYRIGHT.md`。
+- **上游第三方组件许可**：
+  - Applio / RVC 代码：MIT License，`Copyright (c) 2026 AI Hispano`；
+    本地副本：`modules/voice_store/third_party/feiyu/LICENSE-Applio-MIT.txt`。
+  - CosyVoice：Apache License 2.0；上游模型
+    `FunAudioLLM/Fun-CosyVoice3-0.5B-2512`，代码
+    <https://github.com/FunAudioLLM/CosyVoice>；本地副本：
+    `modules/voice_store/third_party/feiyu/LICENSE-CosyVoice-APACHE-2.0.txt`。
+  - SoulX-Singer：Apache License 2.0；本地副本：
+    `modules/voice_store/third_party/feiyu/LICENSE-SoulX-Singer-APACHE-2.0.txt`。
+  - MSST / audio-separator 及其他运行依赖继续遵循各自上游许可。
+- **本地声明的副本**：
+  - `modules/voice_store/third_party/feiyu/NOTICE.md`
+  - `modules/voice_store/third_party/feiyu/COPYRIGHT.md`
+  - `modules/voice_store/third_party/feiyu/NOTICE-FeiyuVoice-CosyVoice3.md`
+  - `modules/voice_store/third_party/feiyu/NOTICE-FeiyuVoice-RVC.md`
+  - `modules/voice_store/third_party/feiyu/COPYRIGHT-FeiyuVoice-CosyVoice3.md`
+  - `modules/voice_store/third_party/feiyu/COPYRIGHT-FeiyuVoice-RVC.md`
+
+本仓库只包含对本机语音服务的适配代码，不包含飞鱼模型、训练音频、凭据或本地配置。若要在其他
+环境中使用飞鱼服务，请从上游获取并遵守其分发条款。

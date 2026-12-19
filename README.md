@@ -70,7 +70,10 @@ PyTorch 版本单独安装；请根据显卡驱动选择对应的 `torch` 版本
 
 以下内容属于本机运行环境或运行数据，不在 Git 仓库中：
 
-- **飞鱼语音服务**：WSL 中的语音服务需要单独安装；`start-feiyu.cmd` 负责启动它。
+- **飞鱼语音服务**：上游为 [astrbot_plugin_feiyu_voice](https://github.com/Esmerubphire/astrbot_plugin_feiyu_voice)，
+  WSL 中的语音服务需要单独安装；`start-feiyu.cmd` 负责启动它。其 `NOTICE.md` 未对上游本地
+  原创源码、模型和角色素材授予统一许可，使用前请阅读
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 中的飞鱼声明。
 - **dsh-pet**：桌宠渲染进程，默认从 `runtime_data/third_party/dsh-pet-fork/dsh-pet` 配置中寻找；
   需在本地准备该目录，或通过 `config/desktop_pet.yaml` 指定 `runtime.json` / HTTP 端点。
 - **NapCat / QQ**：QQ 账号登录由 NapCat 处理；需把 OneBot 反向 WebSocket 指向 `127.0.0.1:18792`。
@@ -327,6 +330,23 @@ logs.cmd
   在 [modules/desktop_pet](modules/desktop_pet) 提供 Python 桥接与动作适配。
 - MIT 许可全文见 [modules/desktop_pet/LICENSE.dsh-pet](modules/desktop_pet/LICENSE.dsh-pet) 与
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+### 飞鱼语音服务（astrbot_plugin_feiyu_voice，外部组件）
+
+- 上游仓库：<https://github.com/Esmerubphire/astrbot_plugin_feiyu_voice>
+- 插件元数据作者/仓库：`kaiyuey03`，<https://github.com/kaiyuey03/astrbot_plugin_feiyu_voice>
+- 本项目仅通过 `modules/voice_store/` 调用其本机 HTTP 服务；飞鱼服务源码、模型、依赖和训练音频
+  不随本仓库分发，运行目录位于本地 `runtime_data/third_party/astrbot_plugin_feiyu_voice/`。
+- 上游 `NOTICE.md` 明确说明：未对上游本地原创源码、模型、角色身份和录音衍生素材授予统一开源
+  或商业许可；再分发前须确认上游条款与发布者授权。本项目不会将其改写为其他许可证。
+- 原始声音素材来自 B 站 UP 主
+  [**星落落_oi**](https://space.bilibili.com/30584746/)，训练素材已取得原 UP 主授权。
+- 上游声明与组件许可副本：
+  [NOTICE](modules/voice_store/third_party/feiyu/NOTICE.md)、
+  [COPYRIGHT](modules/voice_store/third_party/feiyu/COPYRIGHT.md)、
+  [Applio MIT](modules/voice_store/third_party/feiyu/LICENSE-Applio-MIT.txt)、
+  [CosyVoice Apache-2.0](modules/voice_store/third_party/feiyu/LICENSE-CosyVoice-APACHE-2.0.txt)、
+  [SoulX-Singer Apache-2.0](modules/voice_store/third_party/feiyu/LICENSE-SoulX-Singer-APACHE-2.0.txt)。
 
 ### 大肥鱼形象与动画/表情包素材（CC BY-NC-SA 4.0）
 
