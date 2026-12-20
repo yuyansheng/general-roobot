@@ -42,3 +42,7 @@ audio-separator>=0.32.0
 # 测试
 pytest>=8.0.0
 pytest-asyncio>=0.23.0
+
+# 文档生成（file.write 的 pdf / docx 输出）
+reportlab>=4.0.0
+python-docx>=1.0.0

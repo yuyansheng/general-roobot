@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import logging
 import mimetypes
 import sqlite3
 import threading
 import time
+import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -321,12 +323,70 @@ class FileStore:
             self._bump_ref(connection, old_handle, -1)
         return new_handle
 
-    def write(self, content: str, path: str | None = None, handle: str | None = None) -> dict[str, Any]:
+    @staticmethod
+    def _render_pdf(text: str) -> bytes:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        from reportlab.pdfgen import canvas
+
+        font_name = "STSong-Light"
+        try:
+            pdfmetrics.getFont(font_name)
+        except Exception:  # noqa: BLE001 - first use needs registration
+            pdfmetrics.registerFont(UnicodeCIDFont(font_name))
+        buffer = io.BytesIO()
+        pdf = canvas.Canvas(buffer, pagesize=A4)
+        pdf.setFont(font_name, 11)
+        y = A4[1] - 55
+        for raw_line in (text.splitlines() or [""]):
+            wrapped = textwrap.wrap(
+                raw_line,
+                width=44,
+                replace_whitespace=False,
+                drop_whitespace=False,
+            ) or [""]
+            for line in wrapped:
+                if y < 55:
+                    pdf.showPage()
+                    pdf.setFont(font_name, 11)
+                    y = A4[1] - 55
+                pdf.drawString(50, y, line)
+                y -= 16
+        pdf.save()
+        return buffer.getvalue()
+
+    @staticmethod
+    def _render_docx(text: str) -> bytes:
+        from docx import Document
+
+        document = Document()
+        for raw_line in (text.splitlines() or [""]):
+            document.add_paragraph(raw_line)
+        buffer = io.BytesIO()
+        document.save(buffer)
+        return buffer.getvalue()
+
+    def write(
+        self,
+        content: str,
+        path: str | None = None,
+        handle: str | None = None,
+        format: str = "text",
+    ) -> dict[str, Any]:
         if not isinstance(content, str):
             raise FileStoreError("content 必须是字符串")
         if not path and not handle:
             raise FileStoreError("path 与 handle 至少提供一个")
-        data = content.encode("utf-8")
+        fmt = str(format or "text").strip().lower()
+        if fmt not in ("text", "pdf", "docx"):
+            raise FileStoreError("format 必须是 text、pdf 或 docx")
+        if fmt != "text" and handle:
+            raise FileStoreError("pdf/docx 格式不支持覆盖已有句柄")
+        data = content.encode("utf-8") if fmt == "text" else (
+            self._render_pdf(content) if fmt == "pdf" else self._render_docx(content)
+        )
+        effective_path = path
         with self._lock, self._connect() as connection:
             if handle:
                 old = connection.execute("SELECT * FROM file_blobs WHERE handle = ?", (handle,)).fetchone()
@@ -339,6 +399,8 @@ class FileStore:
                 normalized = normalize_rel_path(path or "")
                 if normalized.startswith("blobs/"):
                     raise FileStoreError("工作区路径不允许占用系统 blobs 目录")
+                if fmt != "text" and not normalized.lower().endswith(f".{fmt}"):
+                    normalized = f"{normalized}.{fmt}"
                 old_row = connection.execute(
                     "SELECT handle FROM workspace_files WHERE rel_path = ?", (normalized,)
                 ).fetchone()
@@ -355,10 +417,15 @@ class FileStore:
                         self._bump_ref(connection, new_handle, -1)
                     else:
                         self._bump_ref(connection, old_row["handle"], -1)
-            connection.commit()
-        if path:
-            target = safe_resolve_path(self.workspace_dir, path)
-            write_text_utf8(target, content)
+                connection.commit()
+        effective_path = normalized if not handle else effective_path
+        if effective_path:
+            target = safe_resolve_path(self.workspace_dir, effective_path)
+            if fmt == "text":
+                write_text_utf8(target, content)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
         return {"handle": new_handle}
 
     def edit(self, handle: str, old_text: str, new_text: str) -> dict[str, Any]:

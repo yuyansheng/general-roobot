@@ -137,13 +137,18 @@ def register_actions(client: HubClient, store: FileStore) -> None:
 
     @client.register_action(
         "file.write",
-        "在工作区创建/覆盖文本文件，或覆盖已有句柄；返回新句柄。",
+        "在工作区创建/覆盖文本文件（format=text），或把 content 作为正文生成 PDF/Word 文档（format=pdf/docx，path 会自动补上 .pdf/.docx 扩展名）；返回新句柄。",
         params={
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "工作区内相对路径"},
-                "content": {"type": "string"},
+                "content": {"type": "string", "description": "text 模式的正文；pdf/docx 模式作为文档正文"},
                 "handle": {"type": "string"},
+                "format": {
+                    "type": "string",
+                    "enum": ["text", "pdf", "docx"],
+                    "description": "输出格式，默认 text；pdf/docx 需要提供 path，不能与 handle 同用",
+                },
             },
         },
         returns={
@@ -153,7 +158,11 @@ def register_actions(client: HubClient, store: FileStore) -> None:
     )
     async def _write(payload: dict[str, Any]) -> dict[str, Any]:
         result = await asyncio.to_thread(
-            store.write, payload.get("content", ""), payload.get("path"), payload.get("handle")
+            store.write,
+            payload.get("content", ""),
+            payload.get("path"),
+            payload.get("handle"),
+            payload.get("format", "text"),
         )
         return action_ok(**result)
 
