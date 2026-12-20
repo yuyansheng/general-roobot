@@ -478,6 +478,66 @@ class FileStore:
             path = Path(str(info.get("workspace_path") or info.get("name") or "document.docx")).with_suffix(".pdf")
         return self._write_workspace_bytes(str(path), data)
 
+    def format_docx(
+        self,
+        handle: str,
+        path: str | None = None,
+        *,
+        title_center: bool = True,
+        first_line_indent_chars: float = 2,
+        title_font_size: float = 16,
+        body_font_size: float = 12,
+        line_spacing: float = 1.5,
+    ) -> dict[str, Any]:
+        from docx import Document
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.oxml.ns import qn
+        from docx.shared import Pt
+
+        info = self.info(handle)
+        if not str(info.get("name", "")).lower().endswith(".docx"):
+            raise FileStoreError("file.format_docx 当前只支持 .docx 文档")
+        source = Document(io.BytesIO(read_bytes(info["local_path"])))
+        paragraphs = [paragraph for paragraph in source.paragraphs if paragraph.text.strip()]
+        if not paragraphs:
+            raise FileStoreError("文档没有可格式化的段落")
+
+        document = Document()
+        if source.sections:
+            src_section = source.sections[0]
+            section = document.sections[0]
+            for attr in ("page_width", "page_height", "top_margin", "bottom_margin", "left_margin", "right_margin"):
+                value = getattr(src_section, attr, None)
+                if value is not None:
+                    setattr(section, attr, value)
+
+        for index, paragraph in enumerate(paragraphs):
+            target = document.add_paragraph()
+            run = target.add_run(paragraph.text)
+            run.font.name = "宋体"
+            run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "宋体")
+            is_title = index == 0
+            if is_title:
+                run.bold = True
+                run.font.size = Pt(title_font_size)
+                target.alignment = (
+                    WD_ALIGN_PARAGRAPH.CENTER if title_center else paragraph.alignment
+                )
+                target.paragraph_format.first_line_indent = Pt(0)
+            else:
+                run.bold = False
+                run.font.size = Pt(body_font_size)
+                target.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                target.paragraph_format.first_line_indent = Pt(body_font_size * max(0, first_line_indent_chars))
+            target.paragraph_format.line_spacing = line_spacing
+            target.paragraph_format.space_after = Pt(0)
+
+        buffer = io.BytesIO()
+        document.save(buffer)
+        if not path:
+            path = str(info.get("workspace_path") or info.get("name") or "document.docx")
+        return self._write_workspace_bytes(path, buffer.getvalue())
+
     def write(
         self,
         content: str,

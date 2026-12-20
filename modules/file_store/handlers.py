@@ -137,6 +137,45 @@ def register_actions(client: HubClient, store: FileStore) -> None:
         return action_ok(**result)
 
     @client.register_action(
+        "file.format_docx",
+        "调整 Word 文档版式：题目居中加粗、正文首行缩进、字号与行距。默认按标准作文格式处理，"
+        "可直接作用于已有 .docx，不需要重新生成内容。",
+        params={
+            "type": "object",
+            "properties": {
+                "handle": {"type": "string", "description": "源 .docx 文件句柄"},
+                "path": {"type": "string", "description": "输出工作区路径；省略时覆盖源工作区文件"},
+                "title_center": {"type": "boolean", "default": True},
+                "first_line_indent_chars": {"type": "number", "default": 2},
+                "title_font_size": {"type": "number", "default": 16},
+                "body_font_size": {"type": "number", "default": 12},
+                "line_spacing": {"type": "number", "default": 1.5},
+            },
+            "required": ["handle"],
+        },
+        returns={
+            "type": "object",
+            "properties": {
+                "ok": {"type": "boolean"},
+                "handle": {"type": "string"},
+                "path": {"type": "string"},
+            },
+        },
+    )
+    async def _format_docx(payload: dict[str, Any]) -> dict[str, Any]:
+        result = await asyncio.to_thread(
+            store.format_docx,
+            payload.get("handle", ""),
+            payload.get("path"),
+            title_center=bool(payload.get("title_center", True)),
+            first_line_indent_chars=float(payload.get("first_line_indent_chars", 2)),
+            title_font_size=float(payload.get("title_font_size", 16)),
+            body_font_size=float(payload.get("body_font_size", 12)),
+            line_spacing=float(payload.get("line_spacing", 1.5)),
+        )
+        return action_ok(**result)
+
+    @client.register_action(
         "file.read",
         "读取文件内容；文本返回字符串，二进制返回 base64，可分段读取。",
         params={

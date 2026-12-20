@@ -16,7 +16,8 @@
 - **自建工具产物**：`exec_code` / `create_tool` 可将生成的文件写入 `artifacts/`，
   执行结束后自动登记为 `file` 模块句柄并返回给模型。
 - **文件操作**：工作区文本文件读写，`file.write` 的 PDF / Word 文档生成
-  （`format: pdf` / `format: docx`），以及 `file.convert` 的 Word 转 PDF。
+  （`format: pdf` / `format: docx`），`file.convert` 的 Word 转 PDF，
+  以及 `file.format_docx` 的 Word 版式调整。
 - **识图**：当前配置使用 DeepSeek 多模态 `deepseek-flash`；也支持切回本地 `qwen2.5vl`。
 - **语音**：文字转语音、RVC 翻唱、SVS 清唱；支持把成功翻唱的上传音源自动入库。
 - **QQ 渠道**：OneBot 反向 WebSocket，账号绑定、群绑定与消息信包转换。
