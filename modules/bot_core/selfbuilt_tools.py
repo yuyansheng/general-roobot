@@ -257,7 +257,14 @@ class SelfbuiltToolManager:
     ) -> dict[str, Any]:
         passed, reason = scan_code(code)
         if not passed:
-            return {"ok": False, "error_kind": "permission_denied", "error_message": f"AST 审查拒绝: {reason}"}
+            return {
+                "ok": False,
+                "error_kind": "permission_denied",
+                "error_message": (
+                    f"AST 审查拒绝: {reason}。文件读写、格式化和转换请使用 file.* 动作"
+                    "（file.read/file.format_docx/file.convert 等），exec_code 不能导入 os/pathlib/subprocess。"
+                ),
+            }
         temp_dir = self.workspace_root / persona_id / f"tmp-{uuid.uuid4().hex}"
         try:
             result = await self.runner.run(code, temp_dir, params or {}, limits or self.default_limits)
