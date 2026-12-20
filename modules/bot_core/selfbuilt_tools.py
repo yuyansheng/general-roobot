@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ast
 import json
 import logging
@@ -70,6 +71,9 @@ CREATE INDEX IF NOT EXISTS idx_selfbuilt_persona_status ON selfbuilt_tools(perso
 """
 
 ToolCodeGenerator = Callable[[str, str], Awaitable[dict[str, Any]]]
+ArtifactSink = Callable[[list[tuple[str, bytes]]], Awaitable[list[dict[str, Any]]]]
+
+MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 
 
 class SelfbuiltToolError(RuntimeError):
@@ -126,6 +130,7 @@ class SelfbuiltToolManager:
         *,
         runner: SandboxRunner | None = None,
         code_generator: ToolCodeGenerator | None = None,
+        artifact_sink: ArtifactSink | None = None,
         default_limits: SandboxLimits | None = None,
     ) -> None:
         self.db_path = Path(db_path)
@@ -133,6 +138,7 @@ class SelfbuiltToolManager:
         self.workspace_root.mkdir(parents=True, exist_ok=True)
         self.runner = runner or SandboxRunner()
         self.code_generator = code_generator
+        self.artifact_sink = artifact_sink
         self.default_limits = default_limits or SandboxLimits()
         self._lock = threading.RLock()
         with self._connect() as connection:
@@ -149,6 +155,40 @@ class SelfbuiltToolManager:
 
     def _work_dir(self, persona_id: str, tool_id: str) -> Path:
         return self.workspace_root / persona_id / tool_id
+
+    @staticmethod
+    def _clear_artifacts(work_dir: Path) -> None:
+        shutil.rmtree(work_dir / "artifacts", ignore_errors=True)
+
+    async def _collect_artifacts(self, work_dir: Path) -> list[dict[str, Any]]:
+        artifact_dir = work_dir / "artifacts"
+        if not artifact_dir.is_dir():
+            return []
+        payloads: list[tuple[str, bytes]] = []
+        errors: list[dict[str, Any]] = []
+        for path in sorted(artifact_dir.iterdir()):
+            if not path.is_file() or path.is_symlink():
+                continue
+            try:
+                data = await asyncio.to_thread(path.read_bytes)
+            except OSError as exc:
+                errors.append({"name": path.name, "ok": False, "error_message": f"{type(exc).__name__}: {exc}"})
+                continue
+            if len(data) > MAX_ARTIFACT_BYTES:
+                errors.append({"name": path.name, "ok": False, "error_message": f"产物超过大小上限 {MAX_ARTIFACT_BYTES} 字节"})
+                continue
+            payloads.append((path.name, data))
+        artifacts: list[dict[str, Any]] = []
+        if payloads and self.artifact_sink is not None:
+            try:
+                artifacts = await self.artifact_sink(payloads)
+            except Exception as exc:  # noqa: BLE001
+                LOGGER.warning("沙盒产物入库失败: %s", exc)
+                artifacts = [
+                    {"name": name, "ok": False, "error_message": f"{type(exc).__name__}: {exc}"}
+                    for name, _ in payloads
+                ]
+        return [*artifacts, *errors]
 
     # ------------------------------------------------------------------
     # 生命周期
@@ -221,7 +261,11 @@ class SelfbuiltToolManager:
         temp_dir = self.workspace_root / persona_id / f"tmp-{uuid.uuid4().hex}"
         try:
             result = await self.runner.run(code, temp_dir, params or {}, limits or self.default_limits)
-            return {"ok": True, "result": result}
+            artifacts = await self._collect_artifacts(temp_dir)
+            response: dict[str, Any] = {"ok": True, "result": result}
+            if artifacts:
+                response["artifacts"] = artifacts
+            return response
         except SandboxTimeoutError as exc:
             return {"ok": False, "error_kind": "execution_failed", "error_message": str(exc), "timeout": True}
         except SandboxMemoryError as exc:
@@ -248,8 +292,13 @@ class SelfbuiltToolManager:
             return {"ok": False, "error_kind": "permission_denied", "error_message": f"AST 复审拒绝: {reason}"}
         work_dir = Path(row["work_dir"])
         try:
+            self._clear_artifacts(work_dir)
             result = await self.runner.run(row["code"], work_dir, params or {}, self.default_limits)
-            return {"ok": True, "result": result}
+            artifacts = await self._collect_artifacts(work_dir)
+            response: dict[str, Any] = {"ok": True, "result": result}
+            if artifacts:
+                response["artifacts"] = artifacts
+            return response
         except SandboxTimeoutError as exc:
             return {"ok": False, "error_kind": "execution_failed", "error_message": str(exc), "timeout": True}
         except SandboxMemoryError as exc:

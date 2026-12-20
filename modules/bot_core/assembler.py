@@ -443,7 +443,9 @@ class Assembler:
         add(
             ToolSpec(
                 "create_tool",
-                "创建一个临时自建工具：描述用途，由代码生成器生成代码与契约，注册后可直接调用。",
+                "创建一个临时自建工具：描述用途，由代码生成器生成代码与契约，注册后可直接调用。"
+                "若工具需要生成文件，代码应把产物写入当前目录下的 artifacts/（例如 open('artifacts/result.pdf','wb')）；"
+                "执行后系统会把 artifacts/ 中的文件登记为文件句柄，并在结果 artifacts 中返回。",
                 {
                     "type": "object",
                     "properties": {
@@ -461,7 +463,9 @@ class Assembler:
         add(
             ToolSpec(
                 "exec_code",
-                "执行一段一次性 Python 代码，不注册成持久工具，返回执行结果。",
+                "执行一段一次性 Python 代码，不注册成持久工具，返回执行结果。"
+                "若需要生成文件，把产物写入当前目录下的 artifacts/（例如 open('artifacts/result.pdf','wb')）；"
+                "执行后系统会把 artifacts/ 中的文件登记为文件句柄，并在结果 artifacts 中返回。",
                 {
                     "type": "object",
                     "properties": {"code": {"type": "string", "description": "要执行的 Python 代码。"}},
@@ -2972,7 +2976,8 @@ class Assembler:
                     "content": (
                         "你是工具代码生成器。只输出 JSON：{\"code\": \"Python 源码，必须定义 run(params) 返回 dict\", "
                         "\"contract\": {\"params\": JSONSchema, \"returns\": JSONSchema}}。"
-                        "禁止使用危险模块或双下划线访问。"
+                        "禁止使用危险模块或双下划线访问。若工具生成文件，写入当前目录下的 artifacts/ 相对路径；"
+                        "系统会把这些产物登记为 file 句柄并在执行结果 artifacts 中返回。"
                     ),
                 },
                 {"role": "user", "content": description},

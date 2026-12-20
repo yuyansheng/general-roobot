@@ -54,7 +54,11 @@ WORK_DIR = os.path.abspath(os.getcwd()).lower()
 ALLOWED_DOMAINS = tuple(json.loads(os.environ.get("SANDBOX_ALLOWED_DOMAINS", "[]")))
 READ_PREFIXES = tuple(
     os.path.abspath(prefix).lower()
-    for prefix in (sys.prefix, sys.base_prefix, os.environ.get("SANDBOX_SITE_PACKAGES", ""))
+    for prefix in (
+        sys.prefix,
+        sys.base_prefix,
+        *os.environ.get("SANDBOX_SITE_PACKAGES", "").split(os.pathsep),
+    )
     if prefix
 )
 
@@ -271,6 +275,7 @@ class SandboxRunner:
         limits.validate()
         work_dir = work_dir.resolve()
         work_dir.mkdir(parents=True, exist_ok=True)
+        (work_dir / "artifacts").mkdir(parents=True, exist_ok=True)
         code_path = work_dir / "_sandbox_code.py"
         params_path = work_dir / "_sandbox_params.json"
         runner_path = work_dir / "_sandbox_runner.py"

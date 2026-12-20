@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import json
 import logging
+import mimetypes
 import os
 import sqlite3
 import sys
@@ -140,6 +142,7 @@ class BotService:
             self.selfbuilt_db,
             self.selfbuilt_workspaces,
             code_generator=lambda description, persona_id: self.assembler.generate_tool_code(description, persona_id),
+            artifact_sink=self._store_sandbox_artifacts,
         )
         self.assembler = Assembler(
             self.client,
@@ -164,6 +167,68 @@ class BotService:
         self.emotion_protocol: str | None = None
         self._background: list[asyncio.Task[Any]] = []
         self._last_emotion_push = 0.0
+
+    @staticmethod
+    def _artifact_category(name: str) -> str:
+        mime = mimetypes.guess_type(name)[0] or ""
+        if mime.startswith("image/"):
+            return "image"
+        if mime.startswith("audio/"):
+            return "audio"
+        if mime.startswith("video/"):
+            return "video"
+        return "document"
+
+    async def _store_sandbox_artifacts(
+        self, artifacts: list[tuple[str, bytes]]
+    ) -> list[dict[str, Any]]:
+        stored: list[dict[str, Any]] = []
+        for name, data in artifacts:
+            category = self._artifact_category(name)
+            try:
+                result = await self.client.call_action(
+                    "file",
+                    "file.store",
+                    {
+                        "content": base64.b64encode(data).decode("ascii"),
+                        "type": category,
+                        "name": name,
+                    },
+                    timeout=60.0,
+                )
+            except Exception as exc:  # noqa: BLE001
+                stored.append(
+                    {
+                        "name": name,
+                        "ok": False,
+                        "error_message": f"{type(exc).__name__}: {exc}",
+                    }
+                )
+                continue
+            handle = result.get("handle") if isinstance(result, dict) else None
+            if isinstance(result, dict) and result.get("ok") and handle:
+                stored.append(
+                    {
+                        "name": name,
+                        "handle": str(handle),
+                        "type": category,
+                        "size_bytes": len(data),
+                        "file_ref": {
+                            "handle": str(handle),
+                            "name": name,
+                            "category": category,
+                        },
+                    }
+                )
+            else:
+                stored.append(
+                    {
+                        "name": name,
+                        "ok": False,
+                        "error_message": f"文件模块未返回句柄: {result!r}",
+                    }
+                )
+        return stored
 
     # ------------------------------------------------------------------
     # 后台调度：反思 / 自发想法 / 睡眠状态机（测试可显式触发）
