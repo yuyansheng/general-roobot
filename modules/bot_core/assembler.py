@@ -19,7 +19,7 @@ from common.hub_client import HubClient
 from common.logging_helper import LogEmitter
 from common.packet import MessagePayload, Packet, strip_routing_metadata
 
-from .llm_client import LLMClient, LLMResponse, TERMINAL_SEND_ACTIONS, sanitize_tool_name
+from .llm_client import LLMClient, LLMResponse, TERMINAL_SEND_ACTIONS, restore_tool_name, sanitize_tool_name
 from .memory.recall import sort_facts_chronologically
 from .memory.service import MemoryService
 from .native_tools import NativeTools
@@ -2234,6 +2234,46 @@ class Assembler:
                 return True
         return random.random() < self.reply_gate_probability
 
+    async def _send_stall_notice(self, ctx: TurnContext) -> None:
+        """工具循环达到兜底上限且模型没有发送任何回复时，给出一次可见的失败提示。"""
+
+        if not ctx.allow_reply:
+            return
+        payload = ctx.payload
+        text = "刚才这轮处理超时了，没能完成，麻烦你再发一次。"
+        try:
+            if payload.platform == "qq":
+                self_id = str((payload.raw or {}).get("self_id") or "")
+                if not self_id:
+                    self_id = await self._default_self_id(ctx, "qq_sdk")
+                if not self_id:
+                    return
+                await self.client.call_action(
+                    "qq_sdk",
+                    "say",
+                    {
+                        "persona_id": ctx.persona_id,
+                        "channel_ref": payload.session_id,
+                        "self_id": self_id,
+                        "scene": payload.scene,
+                        "text": text,
+                    },
+                    timeout=15.0,
+                )
+            elif payload.platform == "desktop":
+                await self.client.call_action(
+                    "desktop_pet",
+                    "desktop_say",
+                    {
+                        "persona_id": ctx.persona_id,
+                        "channel_ref": payload.session_id,
+                        "text": text,
+                    },
+                    timeout=15.0,
+                )
+        except Exception as exc:  # noqa: BLE001 - 兜底提示失败不能影响主流程
+            LOGGER.warning("发送工具循环兜底提示失败: %s", exc)
+
     async def handle_message(self, packet: Packet) -> dict[str, Any]:
         payload = MessagePayload.model_validate(strip_routing_metadata(packet.payload))
         persona_id = payload.receiver.ref
@@ -2311,9 +2351,20 @@ class Assembler:
                 "工具列表: %s",
                 [str((tool.get("function") or {}).get("name") or tool.get("name") or "") for tool in tools],
             )
+            chat_tools = tools
+            if finalize_requested:
+                chat_tools = [
+                    tool
+                    for tool in tools
+                    if self._is_reply_action(
+                        restore_tool_name(
+                            str((tool.get("function") or {}).get("name") or tool.get("name") or "")
+                        )
+                    )
+                ]
             response = await self.llm.chat(
                 messages,
-                tools=tools,
+                tools=chat_tools,
                 scene="external_message",
                 ref=payload.message_id,
             )
@@ -2489,6 +2540,12 @@ class Assembler:
                     }
                 )
             loop_step += 1
+
+        sent = bool(outbound_msg_ids) or any(
+            item.get("terminal") and item.get("ok") for item in turn_executed_actions
+        )
+        if finalize_requested and not sent:
+            await self._send_stall_notice(ctx)
 
         roster = self._build_roster(
             persona_id,
