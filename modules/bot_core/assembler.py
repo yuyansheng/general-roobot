@@ -513,9 +513,17 @@ class Assembler:
         )
         session_specs: dict[str, tuple[str, dict[str, Any], list[str]]] = {
             "session.create": (
-                "创建长会话，用于跨多轮持续推进任务或关注。",
+                "创建长会话。需要跨多轮持续推进、后续还要交付或跟进、用户要求记住并继续处理某事，"
+                "或当前任务明显不是单轮问答时，应先调用本动作；普通一问一答不要创建。"
+                "kind=long_task 用于有明确目标、需要多轮完成的持续任务；"
+                "kind=continuous_watch 用于持续关注某个对象或话题；"
+                "kind=open_collab 用于多人协作。创建后调用 session.activate 把长会话上下文注入本轮。",
                 {
-                    "kind": {"type": "string", "description": "long_task、continuous_watch 或 open_collab。"},
+                    "kind": {
+                        "type": "string",
+                        "enum": ["long_task", "continuous_watch", "open_collab"],
+                        "description": "long_task 长任务、continuous_watch 持续关注、open_collab 多人协作。",
+                    },
                     "title": {"type": "string", "description": "会话标题，便于后续识别。"},
                     "scene": {"type": "string", "description": "创建场景，如 qq:private:123。"},
                     "scene_type": {"type": "string", "description": "private 或 public。"},
