@@ -2205,6 +2205,33 @@ class Assembler:
             return True
         if self._payload_mentions_self(payload):
             return True
+        try:
+            triggers = self.persona.wake_triggers(payload.receiver.ref) or {}
+        except Exception:  # noqa: BLE001 - 关键词配置读取失败时按门阀概率处理
+            triggers = {}
+        keywords = [
+            str(item).strip()
+            for item in (triggers.get("keywords") or [])
+            if str(item).strip()
+        ]
+        try:
+            config = self.persona.load_config(payload.receiver.ref) or {}
+            config_keywords = ((config.get("wake_triggers") or {}).get("keywords") or [])
+            for item in config_keywords:
+                text_keyword = str(item).strip()
+                if text_keyword and text_keyword not in keywords:
+                    keywords.append(text_keyword)
+        except Exception:  # noqa: BLE001 - 配置不可读时仍使用运行时唤醒词
+            pass
+        if keywords:
+            text = payload.plain_text().casefold()
+            if any(keyword.casefold() in text for keyword in keywords):
+                LOGGER.info(
+                    "主动回复门阀被关键词放行: session=%s message_id=%s",
+                    payload.session_id,
+                    payload.message_id,
+                )
+                return True
         return random.random() < self.reply_gate_probability
 
     async def handle_message(self, packet: Packet) -> dict[str, Any]:

@@ -192,7 +192,8 @@ bot_core:
   需要本机 Ollama 提供 `qwen2.5vl:7b`。
 
 切换后重启 `bot` 和 `local_models`。`proactive_reply_gate` 只作用于群聊中未被 @ 的消息；
-私聊和被 @ 的群消息仍正常处理。
+私聊和被 @ 的群消息仍正常处理。群聊未 @ 时，如果命中人格配置的 `wake_triggers.keywords`
+关键词，也会允许本轮回复；关键词只放行回复权限，模型仍然可以选择保持沉默。
 
 ### `config/personas/<persona_id>.yaml`
 
@@ -214,6 +215,12 @@ voice:
   api_key_env: "FEIYU_VOICE_API_KEY"
   voice_id: "feiyu"
   song_library_dir: "runtime_data/songs"
+
+wake_triggers:
+  wake_on_master: true
+  wake_on_mention: true
+  keywords:
+    - "大肥鱼"
 ```
 
 `api_key_env` 表示密钥从环境变量读取；不要把实际密钥写回 YAML。`song_library_dir` 中的音频可以按
