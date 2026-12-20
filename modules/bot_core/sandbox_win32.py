@@ -83,6 +83,11 @@ def _check_write(path, operation):
 
 
 def _audit(event, args):
+    if event == "import":
+        module_name = str(args[0]) if args else ""
+        if module_name.split(".")[0] in ("ctypes", "winreg"):
+            raise PermissionError(f"沙盒禁止导入模块: {module_name}")
+        return
     if event == "open":
         path = args[0]
         if isinstance(path, int):

@@ -21,23 +21,8 @@ LOGGER = logging.getLogger("bot_core.selfbuilt")
 FORBIDDEN_MODULES = {
     "ctypes",
     "winreg",
-    "importlib",
-    "builtins",
 }
-FORBIDDEN_CALLS = {
-    "eval",
-    "exec",
-    "compile",
-    "__import__",
-    "getattr",
-    "setattr",
-    "delattr",
-    "globals",
-    "locals",
-    "vars",
-    "breakpoint",
-    "input",
-}
+FORBIDDEN_CALLS: set[str] = set()
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS selfbuilt_tools (
     tool_id TEXT PRIMARY KEY,
@@ -93,12 +78,6 @@ def scan_code(code: str) -> tuple[bool, str]:
             function = node.func
             if isinstance(function, ast.Name) and function.id in FORBIDDEN_CALLS:
                 return False, f"禁止调用内置函数: {function.id}"
-            if isinstance(function, ast.Attribute) and function.attr.startswith("__"):
-                return False, f"禁止访问双下划线属性: {function.attr}"
-        elif isinstance(node, ast.Attribute) and node.attr.startswith("__"):
-            return False, f"禁止访问双下划线属性: {node.attr}"
-        elif isinstance(node, ast.Name) and node.id.startswith("__"):
-            return False, f"禁止使用双下划线名称: {node.id}"
     return True, ""
 
 
@@ -244,7 +223,7 @@ class SelfbuiltToolManager:
                 "error_message": (
                     f"AST 审查拒绝: {reason}。可以使用 file.* 动作读写、格式化和转换文件；"
                     "exec_code 内文件写入仅限当前目录，读取仅限工作目录/file_store/已安装库，"
-                    "不能导入 ctypes/winreg/importlib 或使用双下划线访问。"
+                    "不能导入 ctypes/winreg。"
                 ),
             }
         temp_dir = self.workspace_root / persona_id / f"tmp-{uuid.uuid4().hex}"

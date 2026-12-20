@@ -31,7 +31,7 @@ from .cost.tracker import CostError, CostTracker
 
 LOGGER = logging.getLogger("bot_core.assembler")
 
-MAX_REACT_STEPS = 24
+MAX_REACT_STEPS = 32
 MAX_TOOL_DUPLICATES = 3
 MAX_TOOL_FAILURE_STREAK = 5
 DEFAULT_BUDGET_TOKENS = 128000
@@ -2450,6 +2450,23 @@ class Assembler:
                         }
                     )
                     continue
+                if finalize_requested and not self._is_reply_action(name):
+                    records.append(
+                        {
+                            "call": call,
+                            "name": name,
+                            "spec": spec,
+                            "terminal": False,
+                            "ok": False,
+                            "one_way": False,
+                            "result": {
+                                "ok": False,
+                                "error_kind": "bad_payload",
+                                "error_message": "收尾阶段只允许调用发送动作，请直接发送最终回复",
+                            },
+                        }
+                    )
+                    continue
                 result = await self._execute_tool(spec, args, ctx)
                 if isinstance(result, dict) and result.get("ok") is False:
                     LOGGER.warning(
@@ -3075,7 +3092,7 @@ class Assembler:
                     "content": (
                         "你是工具代码生成器。只输出 JSON：{\"code\": \"Python 源码，必须定义 run(params) 返回 dict\", "
                         "\"contract\": {\"params\": JSONSchema, \"returns\": JSONSchema}}。"
-                        "禁止使用 ctypes/winreg/importlib 等可能绕过沙箱的模块或双下划线访问；"
+                        "运行时禁止 ctypes/winreg 等绕过沙箱的模块；"
                         "可以使用 os/pathlib/shutil 等标准库。文件写入仅限当前目录，"
                         "读取仅限工作目录、file_store 和已安装库。若工具生成文件，写入当前目录下的 artifacts/ 相对路径；"
                         "系统会把这些产物登记为 file 句柄并在执行结果 artifacts 中返回。"

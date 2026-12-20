@@ -157,7 +157,7 @@ class BotService:
             native=self.native,
             selfbuilt=self.selfbuilt,
             llm=self.llm,
-            max_steps=int(bot_core.get("max_tool_steps", 24)),
+            max_steps=int(bot_core.get("max_tool_steps", 32)),
             enable_post_extraction=bool((bot_core.get("enable_post_extraction", True))),
             proactive_reply_gate=dict(bot_core.get("proactive_reply_gate") or {}),
             session_compress_threshold=float(session_cfg.get("compress_threshold", 0.8)),
