@@ -465,7 +465,8 @@ class Assembler:
                 "exec_code",
                 "执行一段一次性 Python 代码，不注册成持久工具，返回执行结果。"
                 "若需要生成文件，把产物写入当前目录下的 artifacts/（例如 open('artifacts/result.pdf','wb')）；"
-                "执行后系统会把 artifacts/ 中的文件登记为文件句柄，并在结果 artifacts 中返回。",
+                "执行后系统会把 artifacts/ 中的文件登记为文件句柄，并在结果 artifacts 中返回。"
+                "已有 Word 转 PDF 请使用 file.convert，不要用本工具调用外部转换器。",
                 {
                     "type": "object",
                     "properties": {"code": {"type": "string", "description": "要执行的 Python 代码。"}},
@@ -2446,6 +2447,13 @@ class Assembler:
                     )
                     continue
                 result = await self._execute_tool(spec, args, ctx)
+                if isinstance(result, dict) and result.get("ok") is False:
+                    LOGGER.warning(
+                        "工具执行失败: %s kind=%s message=%s",
+                        name,
+                        result.get("error_kind", ""),
+                        str(result.get("error_message", ""))[:500],
+                    )
                 if name == "list_actions" and isinstance(result, dict):
                     module = str(args.get("module", ""))
                     for contract in result.get("actions", []):

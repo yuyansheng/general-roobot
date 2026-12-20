@@ -367,6 +367,117 @@ class FileStore:
         document.save(buffer)
         return buffer.getvalue()
 
+    @staticmethod
+    def _render_docx_pdf(source: bytes) -> bytes:
+        from docx import Document
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from reportlab.lib import colors
+        from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib.units import cm
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+        from xml.sax.saxutils import escape
+
+        font_name = "STSong-Light"
+        try:
+            pdfmetrics.getFont(font_name)
+        except Exception:  # noqa: BLE001 - first use needs registration
+            pdfmetrics.registerFont(UnicodeCIDFont(font_name))
+
+        document = Document(io.BytesIO(source))
+        flow: list[Any] = []
+        for paragraph in document.paragraphs:
+            text = paragraph.text
+            if not text.strip():
+                flow.append(Spacer(1, 10))
+                continue
+            alignment = TA_LEFT
+            if paragraph.alignment == WD_ALIGN_PARAGRAPH.CENTER:
+                alignment = TA_CENTER
+            elif paragraph.alignment == WD_ALIGN_PARAGRAPH.RIGHT:
+                alignment = TA_RIGHT
+            elif paragraph.alignment == WD_ALIGN_PARAGRAPH.JUSTIFY:
+                alignment = TA_JUSTIFY
+            sizes = [
+                float(run.font.size.pt)
+                for run in paragraph.runs
+                if run.font.size is not None and run.font.size.pt > 0
+            ]
+            size = sizes[0] if sizes else 12.0
+            indent = paragraph.paragraph_format.first_line_indent
+            style = ParagraphStyle(
+                f"docx-{id(paragraph)}",
+                fontName=font_name,
+                fontSize=size,
+                leading=size * 1.65,
+                alignment=alignment,
+                firstLineIndent=float(indent.pt) if indent is not None else 0,
+                spaceBefore=0,
+                spaceAfter=0,
+                textColor=colors.black,
+                wordWrap="CJK",
+            )
+            safe_text = escape(text).replace("\n", "<br/>")
+            if any(bool(run.bold) for run in paragraph.runs):
+                safe_text = f"<b>{safe_text}</b>"
+            flow.append(Paragraph(safe_text, style))
+
+        buffer = io.BytesIO()
+        pdf = SimpleDocTemplate(
+            buffer,
+            pagesize=A4,
+            leftMargin=2.4 * cm,
+            rightMargin=2.4 * cm,
+            topMargin=2.4 * cm,
+            bottomMargin=2.4 * cm,
+            title="文档转换",
+        )
+        pdf.build(flow or [Spacer(1, 1)])
+        return buffer.getvalue()
+
+    def _write_workspace_bytes(self, path: str, data: bytes) -> dict[str, Any]:
+        normalized = normalize_rel_path(path)
+        if normalized.startswith("blobs/"):
+            raise FileStoreError("工作区路径不允许占用系统 blobs 目录")
+        name = normalized.rsplit("/", 1)[-1]
+        with self._lock, self._connect() as connection:
+            old_row = connection.execute(
+                "SELECT handle FROM workspace_files WHERE rel_path = ?", (normalized,)
+            ).fetchone()
+            new_handle = self._ensure_blob(connection, data, "document", name)
+            connection.execute(
+                "INSERT INTO workspace_files(rel_path, handle, category, updated_ts) VALUES (?,?,?,?) "
+                "ON CONFLICT(rel_path) DO UPDATE SET handle = excluded.handle, category = excluded.category, "
+                "updated_ts = excluded.updated_ts",
+                (normalized, new_handle, "document", time.time()),
+            )
+            if old_row is not None:
+                if old_row["handle"] == new_handle:
+                    self._bump_ref(connection, new_handle, -1)
+                else:
+                    self._bump_ref(connection, old_row["handle"], -1)
+            connection.commit()
+        target = safe_resolve_path(self.workspace_dir, normalized)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return {"handle": new_handle, "path": normalized}
+
+    def convert(self, handle: str, path: str | None = None, format: str = "pdf") -> dict[str, Any]:
+        target_format = str(format or "pdf").strip().lower()
+        if target_format != "pdf":
+            raise FileStoreError("file.convert 当前只支持转换为 pdf")
+        info = self.info(handle)
+        if not str(info.get("name", "")).lower().endswith(".docx"):
+            raise FileStoreError("file.convert 当前只支持把 .docx 转换为 .pdf")
+        source = read_bytes(info["local_path"])
+        data = self._render_docx_pdf(source)
+        if not path:
+            path = Path(str(info.get("workspace_path") or info.get("name") or "document.docx")).with_suffix(".pdf")
+        return self._write_workspace_bytes(str(path), data)
+
     def write(
         self,
         content: str,

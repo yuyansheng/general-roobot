@@ -107,6 +107,36 @@ def register_actions(client: HubClient, store: FileStore) -> None:
         return action_ok(**result)
 
     @client.register_action(
+        "file.convert",
+        "把工作区中的 Word(.docx) 转换为 PDF，保留段落对齐、首行缩进等版式；需要 Word 转 PDF 时优先使用本动作，不要用 exec_code 调外部转换器。",
+        params={
+            "type": "object",
+            "properties": {
+                "handle": {"type": "string", "description": "源 .docx 文件句柄"},
+                "path": {"type": "string", "description": "输出工作区路径；省略时使用源文件名并将扩展名改为 .pdf"},
+                "format": {"type": "string", "enum": ["pdf"], "default": "pdf"},
+            },
+            "required": ["handle"],
+        },
+        returns={
+            "type": "object",
+            "properties": {
+                "ok": {"type": "boolean"},
+                "handle": {"type": "string"},
+                "path": {"type": "string"},
+            },
+        },
+    )
+    async def _convert(payload: dict[str, Any]) -> dict[str, Any]:
+        result = await asyncio.to_thread(
+            store.convert,
+            payload.get("handle", ""),
+            payload.get("path"),
+            payload.get("format", "pdf"),
+        )
+        return action_ok(**result)
+
+    @client.register_action(
         "file.read",
         "读取文件内容；文本返回字符串，二进制返回 base64，可分段读取。",
         params={
