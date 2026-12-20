@@ -307,14 +307,18 @@ class QQActions:
     def _register_send_file(self) -> None:
         @self.client.register_action(
             "send_file",
-            "发送文件。",
+            "发送文件。file_ref 使用 {'handle': 'sha256:...'}；也兼容 "
+            "{'type': 'attachment', 'ref': 'sha256:...'} 形式的文件引用。file_name 用于显示文件名。",
             params={
                 "type": "object",
                 "properties": {
                     "channel_ref": {"type": "string"},
                     "self_id": {"type": "string"},
                     "scene": {"type": "string", "enum": ["private", "group"]},
-                    "file_ref": {"type": "object"},
+                    "file_ref": {
+                        "type": "object",
+                        "description": "文件引用；优先使用 {'handle': 'sha256:...'}，也兼容 type=attachment 的 ref 形式",
+                    },
                     "file_name": {"type": "string"},
                 },
                 "required": ["channel_ref", "self_id", "file_ref", "file_name"],
@@ -322,7 +326,19 @@ class QQActions:
             returns={"type": "object", "properties": {"ok": {"type": "boolean"}, "msg_id": {"type": "string"}}},
         )
         async def _file(payload: dict[str, Any]) -> dict[str, Any]:
-            handle = (payload.get("file_ref") or {}).get("handle")
+            raw_ref = payload.get("file_ref")
+            if isinstance(raw_ref, str):
+                handle = raw_ref
+            elif isinstance(raw_ref, dict):
+                handle = raw_ref.get("handle")
+                if not handle and raw_ref.get("type") in ("handle", "attachment"):
+                    handle = raw_ref.get("ref")
+                if not handle:
+                    handle = raw_ref.get("ref")
+            else:
+                handle = None
+            if not isinstance(handle, str) or handle == "":
+                raise ValueError("缺少文件句柄")
             path = await self._file_uri(handle)
             return await self._enqueue_send(payload, [{"type": "file", "data": {"file": path, "name": payload.get("file_name", "")}}])
 
