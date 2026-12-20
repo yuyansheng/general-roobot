@@ -19,26 +19,10 @@ from .sandbox_win32 import SandboxError, SandboxLimits, SandboxMemoryError, Sand
 LOGGER = logging.getLogger("bot_core.selfbuilt")
 
 FORBIDDEN_MODULES = {
-    "os",
-    "sys",
-    "subprocess",
-    "shutil",
-    "socket",
     "ctypes",
     "winreg",
-    "multiprocessing",
-    "threading",
-    "signal",
     "importlib",
     "builtins",
-    "pty",
-    "pathlib",
-    "inspect",
-    "pickle",
-    "marshal",
-    "tempfile",
-    "glob",
-    "webbrowser",
 }
 FORBIDDEN_CALLS = {
     "eval",
@@ -115,10 +99,6 @@ def scan_code(code: str) -> tuple[bool, str]:
             return False, f"禁止访问双下划线属性: {node.attr}"
         elif isinstance(node, ast.Name) and node.id.startswith("__"):
             return False, f"禁止使用双下划线名称: {node.id}"
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            value = node.value
-            if "..\\" in value or "../" in value:
-                return False, "禁止包含越界路径字面量（..）"
     return True, ""
 
 
@@ -131,12 +111,13 @@ class SelfbuiltToolManager:
         runner: SandboxRunner | None = None,
         code_generator: ToolCodeGenerator | None = None,
         artifact_sink: ArtifactSink | None = None,
+        sandbox_read_roots: tuple[Path, ...] = (),
         default_limits: SandboxLimits | None = None,
     ) -> None:
         self.db_path = Path(db_path)
         self.workspace_root = Path(workspace_root)
         self.workspace_root.mkdir(parents=True, exist_ok=True)
-        self.runner = runner or SandboxRunner()
+        self.runner = runner or SandboxRunner(read_roots=sandbox_read_roots)
         self.code_generator = code_generator
         self.artifact_sink = artifact_sink
         self.default_limits = default_limits or SandboxLimits()
@@ -261,8 +242,9 @@ class SelfbuiltToolManager:
                 "ok": False,
                 "error_kind": "permission_denied",
                 "error_message": (
-                    f"AST 审查拒绝: {reason}。文件读写、格式化和转换请使用 file.* 动作"
-                    "（file.read/file.format_docx/file.convert 等），exec_code 不能导入 os/pathlib/subprocess。"
+                    f"AST 审查拒绝: {reason}。可以使用 file.* 动作读写、格式化和转换文件；"
+                    "exec_code 内文件写入仅限当前目录，读取仅限工作目录/file_store/已安装库，"
+                    "不能导入 ctypes/winreg/importlib 或使用双下划线访问。"
                 ),
             }
         temp_dir = self.workspace_root / persona_id / f"tmp-{uuid.uuid4().hex}"

@@ -143,6 +143,9 @@ class BotService:
             self.selfbuilt_workspaces,
             code_generator=lambda description, persona_id: self.assembler.generate_tool_code(description, persona_id),
             artifact_sink=self._store_sandbox_artifacts,
+            sandbox_read_roots=(
+                Path(self.root) / str((config.get("paths") or {}).get("file_store", "runtime_data/file_store")),
+            ),
         )
         self.assembler = Assembler(
             self.client,
@@ -154,6 +157,7 @@ class BotService:
             native=self.native,
             selfbuilt=self.selfbuilt,
             llm=self.llm,
+            max_steps=int(bot_core.get("max_tool_steps", 24)),
             enable_post_extraction=bool((bot_core.get("enable_post_extraction", True))),
             proactive_reply_gate=dict(bot_core.get("proactive_reply_gate") or {}),
             session_compress_threshold=float(session_cfg.get("compress_threshold", 0.8)),

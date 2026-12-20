@@ -31,7 +31,9 @@ from .cost.tracker import CostError, CostTracker
 
 LOGGER = logging.getLogger("bot_core.assembler")
 
-MAX_REACT_STEPS = 8
+MAX_REACT_STEPS = 24
+MAX_TOOL_DUPLICATES = 3
+MAX_TOOL_FAILURE_STREAK = 5
 DEFAULT_BUDGET_TOKENS = 128000
 REPLY_SEND_ACTIONS = set(TERMINAL_SEND_ACTIONS) | {"desktop_say"}
 
@@ -464,9 +466,11 @@ class Assembler:
             ToolSpec(
                 "exec_code",
                 "执行一段一次性 Python 代码，不注册成持久工具，返回执行结果。"
-                "若需要生成文件，把产物写入当前目录下的 artifacts/（例如 open('artifacts/result.pdf','wb')）；"
-                "执行后系统会把 artifacts/ 中的文件登记为文件句柄，并在结果 artifacts 中返回。"
-                "不要导入 os/pathlib/subprocess；Word 格式化用 file.format_docx，Word 转 PDF 用 file.convert。",
+                "可导入 os/pathlib/shutil 等标准库；文件写入仅限当前工作目录，"
+                "读取仅限工作目录、file_store 和已安装库；禁止 ctypes、注册表访问、创建子进程。"
+                "代码可定义 run(params) 或设置 result。产物写入当前目录下的 artifacts/，"
+                "执行后会自动登记为文件句柄并在结果 artifacts 中返回。"
+                "Word 格式化/转换优先使用 file.format_docx、file.convert。",
                 {
                     "type": "object",
                     "properties": {"code": {"type": "string", "description": "要执行的 Python 代码。"}},
@@ -2534,7 +2538,10 @@ class Assembler:
                 failure_streak = 0
             else:
                 failure_streak += 1
-            if (duplicates >= 2 or failure_streak >= 3) and not finalize_requested:
+            if (
+                duplicates >= MAX_TOOL_DUPLICATES
+                or failure_streak >= MAX_TOOL_FAILURE_STREAK
+            ) and not finalize_requested:
                 finalize_requested = True
                 hard_stop = min(hard_stop, loop_step + 2)
                 LOGGER.info("工具循环连续失败或重复达到上限，强制收尾")
@@ -3068,7 +3075,9 @@ class Assembler:
                     "content": (
                         "你是工具代码生成器。只输出 JSON：{\"code\": \"Python 源码，必须定义 run(params) 返回 dict\", "
                         "\"contract\": {\"params\": JSONSchema, \"returns\": JSONSchema}}。"
-                        "禁止使用危险模块或双下划线访问。若工具生成文件，写入当前目录下的 artifacts/ 相对路径；"
+                        "禁止使用 ctypes/winreg/importlib 等可能绕过沙箱的模块或双下划线访问；"
+                        "可以使用 os/pathlib/shutil 等标准库。文件写入仅限当前目录，"
+                        "读取仅限工作目录、file_store 和已安装库。若工具生成文件，写入当前目录下的 artifacts/ 相对路径；"
                         "系统会把这些产物登记为 file 句柄并在执行结果 artifacts 中返回。"
                     ),
                 },

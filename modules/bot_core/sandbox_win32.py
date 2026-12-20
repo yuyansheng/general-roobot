@@ -50,14 +50,15 @@ import os
 import sys
 import traceback
 
-WORK_DIR = os.path.abspath(os.getcwd()).lower()
+WORK_DIR = os.path.realpath(os.path.abspath(os.getcwd())).lower()
 ALLOWED_DOMAINS = tuple(json.loads(os.environ.get("SANDBOX_ALLOWED_DOMAINS", "[]")))
 READ_PREFIXES = tuple(
-    os.path.abspath(prefix).lower()
+    os.path.realpath(os.path.abspath(prefix)).lower()
     for prefix in (
         sys.prefix,
         sys.base_prefix,
         *os.environ.get("SANDBOX_SITE_PACKAGES", "").split(os.pathsep),
+        *os.environ.get("SANDBOX_READ_DIRS", "").split(os.pathsep),
     )
     if prefix
 )
@@ -65,10 +66,20 @@ READ_PREFIXES = tuple(
 
 def _inside(path, prefixes):
     try:
-        full = os.path.abspath(path).lower()
-    except (TypeError, ValueError):
+        full = os.path.realpath(os.path.abspath(os.fsdecode(path))).lower()
+    except (TypeError, ValueError, OSError):
         return False
     return any(full == prefix or full.startswith(prefix + os.sep) for prefix in prefixes)
+
+
+def _check_read(path, operation):
+    if not _inside(path, (WORK_DIR, *READ_PREFIXES)):
+        raise PermissionError(f"沙盒禁止读取 work_dir/允许目录之外的文件 ({operation}): {path}")
+
+
+def _check_write(path, operation):
+    if not _inside(path, (WORK_DIR,)):
+        raise PermissionError(f"沙盒禁止在 work_dir 之外修改文件 ({operation}): {path}")
 
 
 def _audit(event, args):
@@ -76,17 +87,74 @@ def _audit(event, args):
         path = args[0]
         if isinstance(path, int):
             return
-        mode = args[1]
+        mode = args[1] if len(args) > 1 else None
+        flags = args[2] if len(args) > 2 else 0
         writing = isinstance(mode, str) and any(flag in mode for flag in ("w", "a", "x", "+"))
+        if isinstance(flags, int):
+            writing = writing or bool(
+                flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
+            )
         if writing:
-            if not _inside(path, (WORK_DIR,)):
-                raise PermissionError(f"沙盒禁止在 work_dir 之外写文件: {path}")
+            _check_write(path, event)
         else:
-            if not _inside(path, (WORK_DIR, *READ_PREFIXES)):
-                raise PermissionError(f"沙盒禁止读取 work_dir 之外的文件: {path}")
+            _check_read(path, event)
         return
-    if event in ("subprocess.Popen", "os.system", "os.spawn", "os.posix_spawn", "os.exec"):
+    if event in ("os.listdir", "os.scandir"):
+        path = args[0] if args else "."
+        if not isinstance(path, int):
+            _check_read(path, event)
+        return
+    if event == "os.chdir":
+        path = args[0] if args else "."
+        _check_read(path, event)
+        return
+    if event in (
+        "os.mkdir",
+        "os.rmdir",
+        "os.remove",
+        "os.unlink",
+        "os.chmod",
+        "os.chown",
+        "os.utime",
+        "os.truncate",
+        "os.mkfifo",
+        "os.mknod",
+    ):
+        path = args[0] if args else ""
+        _check_write(path, event)
+        return
+    if event in ("os.rename", "os.replace"):
+        if len(args) < 2:
+            raise PermissionError("沙盒文件重命名参数不完整")
+        _check_write(args[0], event)
+        _check_write(args[1], event)
+        return
+    if event == "os.link":
+        if len(args) < 2:
+            raise PermissionError("沙盒硬链接参数不完整")
+        _check_read(args[0], event)
+        _check_write(args[1], event)
+        return
+    if event == "os.symlink":
+        if len(args) < 2:
+            raise PermissionError("沙盒符号链接参数不完整")
+        _check_read(args[0], event)
+        _check_write(args[1], event)
+        return
+    if event in ("os.startfile", "os.add_dll_directory"):
+        raise PermissionError(f"沙盒禁止操作: {event}")
+    if event in (
+        "subprocess.Popen",
+        "os.system",
+        "os.spawn",
+        "os.posix_spawn",
+        "os.exec",
+        "os.fork",
+        "os.forkpty",
+    ):
         raise PermissionError("沙盒禁止创建子进程")
+    if event == "os.kill":
+        raise PermissionError("沙盒禁止向进程发送信号")
     if event.startswith("ctypes."):
         raise PermissionError("沙盒禁止使用 ctypes")
     if event in ("socket.connect", "socket.getaddrinfo", "socket.gethostbyname"):
@@ -249,12 +317,19 @@ def _assign_job(job: Any, pid: int) -> None:
 
 
 class SandboxRunner:
-    def __init__(self, python_executable: str | None = None, *, default_limits: SandboxLimits | None = None) -> None:
+    def __init__(
+        self,
+        python_executable: str | None = None,
+        *,
+        default_limits: SandboxLimits | None = None,
+        read_roots: tuple[Path, ...] = (),
+    ) -> None:
         # venv 的 python.exe 在 Windows 上可能是“重定向器”，它会再派生真正的解释器；
         # Job Object 的 ActiveProcessLimit=1 会阻止这次派生，因此直接使用基础解释器。
         base_executable = getattr(sys, "_base_executable", None)
         self.python_executable = python_executable or (base_executable if base_executable else sys.executable)
         self.default_limits = default_limits or SandboxLimits()
+        self.read_roots = tuple(Path(root).resolve() for root in read_roots)
 
     async def run(
         self,
@@ -286,6 +361,11 @@ class SandboxRunner:
         job = _create_job(limits)
         process: subprocess.Popen[str] | None = None
         try:
+            site_packages = [
+                path
+                for path in (sys.path if hasattr(sys, "path") else [])
+                if path.endswith(("site-packages", "dist-packages"))
+            ]
             environment = {
                 key: value
                 for key, value in os.environ.items()
@@ -296,16 +376,12 @@ class SandboxRunner:
                     "PYTHONIOENCODING": "utf-8",
                     "PYTHONUTF8": "1",
                     "SANDBOX_ALLOWED_DOMAINS": json.dumps(list(limits.allowed_domains)),
-                    "SANDBOX_SITE_PACKAGES": os.pathsep.join(
-                        path for path in (sys.path if hasattr(sys, "path") else []) if path
-                    ),
+                    "SANDBOX_SITE_PACKAGES": os.pathsep.join(site_packages),
+                    "SANDBOX_READ_DIRS": os.pathsep.join(str(path) for path in self.read_roots),
                     "PATH": os.environ.get("PATH", ""),
                     "SYSTEMROOT": os.environ.get("SYSTEMROOT", r"C:\Windows"),
                 }
             )
-            site_packages = [
-                path for path in (sys.path if hasattr(sys, "path") else []) if path.endswith("site-packages")
-            ]
             if site_packages:
                 environment["PYTHONPATH"] = os.pathsep.join(site_packages)
             process = subprocess.Popen(
