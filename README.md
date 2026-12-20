@@ -22,7 +22,7 @@
 - **文件操作**：工作区文本文件读写，`file.write` 的 PDF / Word 文档生成
   （`format: pdf` / `format: docx`），`file.convert` 的 Word 转 PDF，
   以及 `file.format_docx` 的 Word 版式调整。
-- **识图**：当前配置使用 DeepSeek 多模态 `deepseek-flash`；也支持切回本地 `qwen2.5vl`。
+- **识图**：使用本地 Ollama `qwen2.5vl:7b`，不调用 DeepSeek 多模态。
 - **语音**：文字转语音、RVC 翻唱、SVS 清唱；支持把成功翻唱的上传音源自动入库。
 - **QQ 渠道**：OneBot 反向 WebSocket，账号绑定、群绑定与消息信包转换。
 - **桌宠**：桥接 dsh-pet，支持气泡、语音播放、动画、移动、抛掷、睡眠与右键菜单。
@@ -117,7 +117,7 @@ DSH_LLM_API_KEY=your-deepseek-api-key
 FEIYU_VOICE_API_KEY=your-feiyu-voice-key
 ```
 
-`DSH_LLM_API_KEY` 同时用于大模型调用和 DeepSeek 识图；`FEIYU_VOICE_API_KEY` 用于本地飞鱼语音服务。
+`DSH_LLM_API_KEY` 用于大模型调用；识图使用本地模型；`FEIYU_VOICE_API_KEY` 用于本地飞鱼语音服务。
 `.env` 由启动器和相关模块读取，未配置时可以按组件继续运行，但对应能力会失败。
 
 可选的桌宠环境变量：
@@ -151,7 +151,7 @@ local_models:
       path: "runtime_data/models/faster-whisper-large-v3-turbo"
       device: "cuda"
     vision:
-      enabled: false
+      enabled: true
       provider: "ollama"
       base_url: "http://127.0.0.1:11434"
       model: "qwen2.5vl:7b"
@@ -172,11 +172,8 @@ llm:
 tools:
   vision:
     enabled: true
-    provider: "deepseek"
-    base_url: "https://api.deepseek.com/v1"
-    model: "deepseek-flash"
-    api_key_env: "DSH_LLM_API_KEY"
-    max_tokens: 1500
+    provider: "local_models"
+    timeout_sec: 240.0
 
 bot_core:
   sessions:
@@ -189,12 +186,11 @@ bot_core:
     probability: 0.3
 ```
 
-识图有两种方式：
+识图当前使用本地模型：
 
-- **DeepSeek 识图（当前推荐）**：`tools.vision.provider: deepseek`，模型 `deepseek-flash`；
-  同时把 `local_models.models.vision.enabled` 设为 `false`，本地不加载 qwen。
-- **本地识图**：`local_models.models.vision.enabled: true`，`tools.vision.provider: local`，
-  需要本机 Ollama 提供 `qwen2.5vl:7b`。
+- `local_models.models.vision.enabled: true`
+- `tools.vision.provider: local_models`
+- 需要本机 Ollama 提供 `qwen2.5vl:7b`
 
 切换后重启 `bot` 和 `local_models`。`proactive_reply_gate` 只作用于群聊中未被 @ 的消息；
 私聊和被 @ 的群消息仍正常处理。群聊未 @ 时，如果命中人格配置的 `wake_triggers.keywords`
@@ -334,7 +330,7 @@ logs.cmd
   `source_audio_ref` 取用户附件；只有用户明确要求翻唱时才应使用 cover。
 - **语音播放**：桌宠的 `desktop_say` 支持 `audio_ref`，播放由桌面宠物本地音频播放器完成；
   支持带独占动画锁的气泡同步。
-- **识图**：DeepSeek `deepseek-flash` 或本地 `qwen2.5vl` 可通过配置切换。
+- **识图**：本地 Ollama `qwen2.5vl`。
 
 ## 开源协议与角色素材署名
 
