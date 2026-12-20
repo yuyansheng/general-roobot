@@ -458,8 +458,13 @@ class FileStore:
         return {"status": "ok", "handle": new_handle}
 
     def list_dir(self, path: str | None = None) -> dict[str, Any]:
-        rel_dir = "" if path in (None, "", ".") else normalize_rel_path(path or "")
-        safe_resolve_path(self.workspace_dir, rel_dir or ".")
+        raw_path = "" if path is None else str(path).strip()
+        if raw_path in ("", ".", "/", "\\"):
+            rel_dir = ""
+            self.workspace_dir.resolve()
+        else:
+            rel_dir = normalize_rel_path(raw_path)
+            safe_resolve_path(self.workspace_dir, rel_dir)
         prefix = f"{rel_dir}/" if rel_dir else ""
         with self._lock, self._connect() as connection:
             rows = connection.execute(

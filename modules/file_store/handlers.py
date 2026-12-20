@@ -194,8 +194,8 @@ def register_actions(client: HubClient, store: FileStore) -> None:
 
     @client.register_action(
         "file.list",
-        "列出工作区目录下的文件（含句柄、名称、类型、大小、更新时间）。",
-        params={"type": "object", "properties": {"path": {"type": "string"}}},
+        "列出工作区目录下的文件（含句柄、名称、类型、大小、更新时间）。path 省略、空串、.、/ 都表示工作区根目录。",
+        params={"type": "object", "properties": {"path": {"type": "string", "description": "工作区相对目录；省略表示根目录"}}},
         returns={"type": "object", "properties": {"ok": {"type": "boolean"}, "files": {"type": "array"}}},
     )
     async def _list(payload: dict[str, Any]) -> dict[str, Any]:
